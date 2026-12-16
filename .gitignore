@@ -1,0 +1,17 @@
+# .NET build output
+bin/
+obj/
+*.user
+.vs/
+.vscode/
+.idea/
+
+# Secrets and local settings
+.env
+*.env
+appsettings.*.local.json
+.claude/settings.local.json
+
+# OS
+Thumbs.db
+.DS_Store
