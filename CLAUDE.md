@@ -76,6 +76,9 @@ to publish (Food Act, 2014):
   429 errors with retry + exponential backoff.
 - Secrets only in User Secrets / environment variables. Never in git.
   Never ask me to paste API keys into the chat; tell me which command to run myself.
+- Never disable TLS certificate or revocation checks in code, scripts or CI (no validation
+  callbacks returning true, no -k / --insecure / --ssl-no-revoke). Fix the environment instead.
+  See /docs/data-sources.md §2.14.
 
 ## Core requirement: every external provider is swappable without code changes
 - Business logic (Core) never references a provider SDK. It depends only on IChatClient

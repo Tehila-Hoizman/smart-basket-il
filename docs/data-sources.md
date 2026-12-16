@@ -309,9 +309,40 @@ and with the latest `LastSaleDateTime` inside each file:
   ambiguous. Treat it as the earlier (daylight-time) instant. The effect is at most one hour on a
   48-hour threshold.
 - **Open item:** confirm Carrefour and Shufersal live by comparing the newest file name on each
-  portal with the current time. The portals could not be reached from the development
-  environment. The GitHub Actions download test (section 5, item 1) runs in UTC and is the
+  portal with the current time. Claude Code's environment could not do it, because the local
+  network blocks the TLS handshake (`HTTP 000`, see 2.14). The GitHub Actions download test (section 5, item 1) runs in UTC and is the
   natural place for this check: log `newest file-name time` next to `UtcNow` for each chain.
+
+### 2.14 Network access from Israel (checked 2026-12-17)
+All three portals were tested from the development machine in Israel:
+
+| Portal | `curl` (Windows, default) | `curl --ssl-no-revoke` (diagnostic only) |
+|---|---|---|
+| prices.shufersal.co.il | ✘ `CRYPT_E_NO_REVOCATION_CHECK (0x80092012)` | HTTP 200 |
+| prices.carrefour.co.il | ✘ `CRYPT_E_NO_REVOCATION_CHECK (0x80092012)` | HTTP 200 |
+| url.publishedprices.co.il/login (Cerberus) | ✘ `CRYPT_E_NO_REVOCATION_CHECK (0x80092012)` | HTTP 200 |
+
+**Conclusion: the portals are reachable from Israel.** The failures come from the **local
+network**, not from the portals:
+- Windows (schannel) could not reach the certificate revocation (CRL/OCSP) servers, so it refused
+  the TLS handshake. Skipping only the revocation check, for this diagnostic, returned 200 from
+  all three.
+- The Git Bash `curl` (OpenSSL with its own CA bundle) fails differently on all three:
+  `self signed certificate in certificate chain`. That usually means a device on the local
+  network intercepts TLS and re-signs certificates with a root that Windows trusts but OpenSSL's
+  bundle does not.
+- The same error on three unrelated hosts points to the network, not to any one portal.
+- This also explains the `HTTP 000` in 2.13.
+
+**Rule: never disable certificate checks in code.** That means no
+`ServerCertificateCustomValidationCallback` that returns `true`, no
+`CheckCertificateRevocationList = false` as a workaround, and no `--insecure` / `-k` /
+`--ssl-no-revoke` in scripts or CI. `--ssl-no-revoke` was used once, by hand, only to diagnose
+this. If a certificate problem shows up where the Worker runs, fix the environment (trust store,
+proxy, network), not the validation.
+
+Access from **outside Israel** is still unverified. It remains open item 1 in section 5, the
+GitHub Actions download test.
 
 ---
 
@@ -398,7 +429,7 @@ in stage 2.
 
 | # | Item | Type | Next step |
 |---|---|---|---|
-| 1 | **Geo-blocking.** Some portals may block requests from outside Israel. GitHub Actions and Render/Azure usually run outside Israel. | Risk | **Test downloads from all three portals in a GitHub Actions workflow** before building the Worker scheduling (stage 1 or 2). In the same run, log the newest file-name time against `UtcNow` to confirm the time zone (2.13). Fallbacks: an Israeli-region runner, or a self-hosted runner. |
+| 1 | **Geo-blocking.** Some portals may block requests from outside Israel. GitHub Actions and Render/Azure usually run outside Israel. Access **from Israel** is confirmed for all three portals (2.14). | Risk (open) | **Test downloads from all three portals in a GitHub Actions workflow** before building the Worker scheduling (stage 1 or 2). In the same run, log the newest file-name time against `UtcNow` to confirm the time zone (2.13). Fallbacks: an Israeli-region runner, or a self-hosted runner. |
 | 2 | **Cerberus login (Rami Levy).** It requires a username login, and downloads (`https://url.publishedprices.co.il/file/d/<file name>`) need the session cookie. | Design | The downloader must log in, keep the cookie (`CookieContainer`), and log in again when the session expires. The username goes in User Secrets / env vars. |
 | 3 | **Netiv Hesed** (app.netiv-hesed.com) is behind Cloudflare and blocks automated or foreign traffic. | Excluded | Not suitable for the MVP. |
 | 4 | **Carrefour store-ID mismatch** between the file name and the XML header (2.6). | **Resolved** | [ADR 0001](adr/0001-store-id-from-file-name.md): the file name wins. The header ID goes to `internal_code`. Mismatches are logged in `ingest_runs`. |
