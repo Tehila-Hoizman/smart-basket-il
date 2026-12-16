@@ -1,3 +1,6 @@
+# Sample price files (downloaded manually from the chains' portals; not redistributed here)
+samples/
+
 # .NET build output
 bin/
 obj/
@@ -6,10 +9,19 @@ obj/
 .vscode/
 .idea/
 
+# Angular / Node build output
+node_modules/
+dist/
+.angular/
+
 # Secrets and local settings
 .env
 *.env
 appsettings.*.local.json
+secrets.json
+*.pfx
+*.pem
+*.key
 .claude/settings.local.json
 
 # OS
