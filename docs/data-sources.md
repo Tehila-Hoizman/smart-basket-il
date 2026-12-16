@@ -137,7 +137,7 @@ the second is the sub-chain:
 
 Exceptions:
 - `Stores` files have no store group: `Stores<ChainId>-000-<yyyyMMdd>-<HHmmss>`. Shufersal's
-  time group is truncated: `Stores7290027600007-000-20261216-020.gz`.
+  time group is truncated: `Stores7290027600007-000-20261216-020.gz` (see 2.13).
 - **Carrefour: the file name and the XML header can disagree.** The file name wins (see 2.6).
 
 ### 2.5 Store IDs are not sequential
@@ -198,9 +198,19 @@ inserted only when the price actually changed. Being in a `Price` file means not
 The oldest `PriceUpdateTime` values are `2013-09-30` (Rami Levy), `2013-11-19` (Shufersal) and
 `2020-02-17` (Carrefour). It records when the price last changed, not when the file was published.
 
-**Decision:** the **48-hour staleness warning uses our fetch time** (`chains.last_fetch_at`, plus
-the `ingest_runs` timestamps), **not `PriceUpdateTime`**. A price unchanged since 2013 is
-perfectly fresh if we fetched it an hour ago. `PriceUpdateTime` is stored only as information.
+**Decision** ([ADR 0002](adr/0002-staleness-from-publication-time.md)): the **48-hour staleness
+warning uses the file's publication time**, taken from the file-name timestamp
+(`yyyyMMdd-HHmmss`, see 2.13). It does **not** use fetch time or `PriceUpdateTime`:
+- **Not `PriceUpdateTime`:** a price unchanged since 2013 is perfectly fresh if the chain
+  republished it this morning.
+- **Not fetch time:** if a chain stops publishing, the Worker keeps downloading the same old
+  file. Fetch time would look fresh while the data is stale.
+
+Two times are stored for every ingested file:
+- `published_at`: from the file name. Drives the user-facing warning.
+- `fetched_at`: when the Worker downloaded it. Used to monitor the Worker itself.
+
+`PriceUpdateTime` is stored only as information.
 
 ### 2.10 Placeholder values and formatting noise
 - `"לא ידוע"` ("unknown") stands in for missing values. In Rami Levy it appears in
@@ -245,6 +255,63 @@ appears once.
 with stored prices. If two copies of the same code disagree on price, log it as a warning in
 `ingest_runs` rather than picking one silently. The meaning of `ItemStatus` is not documented. Do
 not rely on it.
+
+### 2.13 File-name timestamp: format and time zone
+The file-name timestamp is the source of `published_at` (2.9), so both its format and its time zone
+were checked.
+
+**Format.** All 15 sample file names were checked:
+
+| File types | Shufersal | Rami Levy | Carrefour |
+|---|---|---|---|
+| `Price`, `PriceFull`, `PromoFull` | `yyyyMMdd-HHmmss` ✔ | `yyyyMMdd-HHmmss` ✔ | `yyyyMMdd-HHmmss` ✔ |
+| `Stores` | **`20261216-020`** ✘ (3 digits) | `yyyyMMdd-HHmmss` ✔ | `yyyyMMdd-HHmmss` ✔ |
+
+- For **price and promo files**, the format is the same in all three chains.
+- **Shufersal's `Stores` file name is truncated.** Its header says `LastUpdateTime` 02:01:02, so
+  `020` looks like `HHm`, and the minutes and seconds are cut off.
+- For Carrefour and Rami Levy, the `Stores` header `LastUpdateDate`/`LastUpdateTime` matches the
+  file name exactly (`000100` ↔ `00:01:00.143`, `050500` ↔ `05:05:00.120`).
+- **Rule:** parse price and promo timestamps strictly as `yyyyMMdd-HHmmss` and fail loudly on
+  anything else. For `Stores` files, use the header `LastUpdateDate` + `LastUpdateTime` instead.
+  Staleness only matters for prices, so this exception has no user-facing effect.
+
+**Time zone: Israel local time, no offset in the name.** The evidence compares the file-name time
+with the download time (file mtime on a machine set to `Israel Standard Time`, UTC+2 in December)
+and with the latest `LastSaleDateTime` inside each file:
+
+| File | Name time | Downloaded (IST) | Latest `LastSaleDateTime` inside |
+|---|---|---|---|
+| Rami Levy `Price` | 16 Dec 17:00:19 | 16 Dec 17:47:40 | 16 Dec 16:59:49 |
+| Carrefour `Price` | 16 Dec 11:00:08 | 16 Dec 17:34:52 | 16 Dec 10:52:18 |
+| Carrefour `Price` | 16 Dec 12:00:14 | 16 Dec 17:34:56 | 16 Dec 11:59:11 |
+| Shufersal `Price` | 16 Dec 02:00:00 | 16 Dec 17:27:34 | 15 Dec 23:19:21 |
+| Shufersal `PriceFull` | 16 Dec 03:01:11 | 16 Dec 17:27:23 | 15 Dec 23:33:26 |
+
+- **Rami Levy: confirmed Israel local time.** If the name were UTC, 17:00 UTC would be 19:00 IST,
+  which is after the file was downloaded (17:47 IST). That is impossible.
+- **Carrefour: very likely local, but not proven.** The download time alone fits either
+  reading. However, every file contains sales up to a minute or so before its name time
+  (11:59:11 → 12:00:14, 10:52:18 → 11:00:08). That is the same pattern as Rami Levy
+  (16:59:49 → 17:00:19), whose file names are proven local. So the name and the in-file times
+  use the same clock. The two chains also share the exact same XML format, including
+  millisecond timestamps.
+- **Shufersal: consistent with local, not proven.** No in-file time is later than the name time,
+  and the latest sales (23:19, 23:33) fit store closing hours in local time. In UTC they would
+  be 01:19 and 01:33 IST. But nothing in the samples rules out UTC.
+- In all 15 files, no in-file timestamp is later than the file-name timestamp.
+
+**Implications:**
+- The name has no offset, so the parser must convert it from **`Asia/Jerusalem`** to UTC before
+  storing `published_at` as `timestamptz`. Israel has daylight saving time (UTC+2 in winter,
+  UTC+3 in summer), so a fixed `+02:00` offset would be wrong half the year.
+- At the autumn clock change, one local hour occurs twice, so a name time in that hour is
+  ambiguous. Treat it as the earlier (daylight-time) instant. The effect is at most one hour on a
+  48-hour threshold.
+- **Open item:** confirm Carrefour and Shufersal live by comparing the newest file name on each
+  portal with the current time. The portals could not be reached from the development
+  environment. The GitHub Actions download test (section 5, item 1) runs in UTC and is the
+  natural place for this check: log `newest file-name time` next to `UtcNow` for each chain.
 
 ---
 
@@ -331,7 +398,7 @@ in stage 2.
 
 | # | Item | Type | Next step |
 |---|---|---|---|
-| 1 | **Geo-blocking.** Some portals may block requests from outside Israel. GitHub Actions and Render/Azure usually run outside Israel. | Risk | **Test downloads from all three portals in a GitHub Actions workflow** before building the Worker scheduling (stage 1 or 2). Fallbacks: an Israeli-region runner, or a self-hosted runner. |
+| 1 | **Geo-blocking.** Some portals may block requests from outside Israel. GitHub Actions and Render/Azure usually run outside Israel. | Risk | **Test downloads from all three portals in a GitHub Actions workflow** before building the Worker scheduling (stage 1 or 2). In the same run, log the newest file-name time against `UtcNow` to confirm the time zone (2.13). Fallbacks: an Israeli-region runner, or a self-hosted runner. |
 | 2 | **Cerberus login (Rami Levy).** It requires a username login, and downloads (`https://url.publishedprices.co.il/file/d/<file name>`) need the session cookie. | Design | The downloader must log in, keep the cookie (`CookieContainer`), and log in again when the session expires. The username goes in User Secrets / env vars. |
 | 3 | **Netiv Hesed** (app.netiv-hesed.com) is behind Cloudflare and blocks automated or foreign traffic. | Excluded | Not suitable for the MVP. |
 | 4 | **Carrefour store-ID mismatch** between the file name and the XML header (2.6). | **Resolved** | [ADR 0001](adr/0001-store-id-from-file-name.md): the file name wins. The header ID goes to `internal_code`. Mismatches are logged in `ingest_runs`. |
@@ -340,7 +407,9 @@ in stage 2.
 | 7 | **Barcode normalization** (padding 8/12 → 13, short internal codes). | Open decision | ADR in stage 3 (section 3). |
 | 8 | **Deltas aren't change sets:** full snapshots (Rami Levy) and repeated unchanged items (Carrefour), see 2.8. | Design | Always compare with the last stored price before inserting. |
 | 8a | **Duplicate items within one file** (Carrefour, 2.12). | Design | Deduplicate by `ItemCode` per file. Log conflicting duplicates. |
-| 8b | **Staleness** (2.9). | Decided | The 48-hour warning uses fetch time, not `PriceUpdateTime`. |
+| 8b | **Staleness** (2.9). | Decided | [ADR 0002](adr/0002-staleness-from-publication-time.md): the 48-hour warning uses `published_at` from the file name, not fetch time and not `PriceUpdateTime`. `fetched_at` is kept for Worker monitoring. |
+| 8c | **File-name time zone** (2.13). | Partly verified | Rami Levy is confirmed Israel local time. Carrefour and Shufersal are very likely local. Confirm live (see item 1). Convert from `Asia/Jerusalem`. |
+| 8d | **Shufersal `Stores` file name** has a truncated time (2.13). | Design | For `Stores` files, take the time from the header, not the file name. |
 | 9 | **Placeholder `"לא ידוע"`** and free-text units (2.10). | Data quality | Normalize to `null` in the parser. Unit normalization belongs in stage 3. |
 | 10 | **Sample size.** One store per chain on one day. | Limitation | Recheck the counts in this document after the first full ingest. |
 

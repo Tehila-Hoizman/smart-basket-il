@@ -20,15 +20,21 @@ It's important that I understand every line, so:
     and the recommendation to start with Shufersal, Rami Levy and Carrefour.
   - ADR 0001: the store ID comes from the file name; the XML header StoreID goes to
     stores.internal_code; mismatches are logged in ingest_runs.
+  - ADR 0002: staleness is based on published_at from the file name; fetched_at is kept
+    for Worker monitoring.
 - Decisions:
   - Starting chains: Shufersal, Rami Levy, Carrefour. Netiv Hesed excluded (Cloudflare).
   - MVP city: Jerusalem (CBS locality code 3000; 38 stores).
   - City codes: import the official CBS locality list, no manual lookup.
   - Always compare with the last stored price before inserting (deltas repeat unchanged
     items or are full snapshots); deduplicate items by ItemCode within each file.
-  - The 48-hour staleness warning uses fetch time, not PriceUpdateTime.
+  - The 48-hour staleness warning uses published_at, the file-name timestamp
+    (yyyyMMdd-HHmmss, Israel local time → converted from Asia/Jerusalem to UTC), not fetch
+    time and not PriceUpdateTime. fetched_at is stored too, for Worker monitoring (ADR 0002).
 - Open issues (details in /docs/data-sources.md, section 5):
   - Test downloads from a GitHub Actions workflow (possible geo-blocking outside Israel).
+    In the same run, confirm the file-name time zone for Carrefour and Shufersal (Rami Levy
+    is already confirmed as Israel local time).
   - Cerberus (Rami Levy) needs login + session cookie; credentials via User Secrets.
   - Barcode normalization (8/12 → 13 digits, short internal codes): ADR in stage 3.
 - Update this section at the end of every stage: stage number, what was completed,
@@ -114,7 +120,9 @@ to publish (Food Act, 2014):
 - chain_items (id, chain_id, item_code, raw_name, manufacturer, product_id)
 - prices (chain_item_id, store_id, price, unit_price, valid_from, source_file)
   — insert a new row only when the price changes.
-- ingest_runs (id, chain_id, file_name, started_at, rows_read, rows_failed, status)
+- ingest_runs (id, chain_id, file_name, published_at, fetched_at, started_at, rows_read,
+  rows_failed, status) — published_at comes from the file-name timestamp and drives the
+  48-hour staleness warning; fetched_at is for Worker monitoring (ADR 0002).
 - users, shopping_lists, list_items (raw_text, quantity, unit, chosen_product_id)
 - match_feedback (raw_text, suggested_product_id, chosen_product_id, created_at)
 
