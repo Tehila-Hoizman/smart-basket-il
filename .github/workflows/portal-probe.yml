@@ -1,0 +1,54 @@
+name: Portal probe
+
+# Stage 2a diagnostic (docs/data-sources.md §5, item 1): from a GitHub-hosted runner, outside
+# Israel, can we reach the chains' portals and download price files, and do file names use
+# Israel local time or UTC? The logic and the time-zone decision rule are in the script.
+on:
+  workflow_dispatch:
+  push:
+    branches: [stage-2/geo-probe]
+    paths:
+      - .github/workflows/portal-probe.yml
+      - .github/scripts/portal-probe.sh
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      PROBE_OUT_DIR: probe-output
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Runner clock
+        run: |
+          echo "UtcNow:     $(date -u '+%Y-%m-%d %H:%M:%S %Z')"
+          echo "Israel now: $(TZ=Asia/Jerusalem date '+%Y-%m-%d %H:%M:%S %Z (%z)')"
+          curl --version | head -n 1
+
+      # Each probe runs even if an earlier one failed (!cancelled()); any failure fails the job.
+      - name: Shufersal (public)
+        if: ${{ !cancelled() }}
+        run: bash .github/scripts/portal-probe.sh shufersal
+
+      - name: Carrefour (public)
+        if: ${{ !cancelled() }}
+        run: bash .github/scripts/portal-probe.sh carrefour
+
+      - name: Cerberus login page (Rami Levy, no credentials)
+        if: ${{ !cancelled() }}
+        run: bash .github/scripts/portal-probe.sh cerberus
+
+      # Listing pages and downloaded files, to inspect link patterns. Public data only.
+      - name: Upload probe output
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: portal-probe-output
+          path: probe-output/
+          retention-days: 7
+          if-no-files-found: warn
