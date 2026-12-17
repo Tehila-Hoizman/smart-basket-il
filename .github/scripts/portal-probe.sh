@@ -249,7 +249,11 @@ probe_cerberus() {
   tcp_check "$known_ip" 443 "Cerberus (known IP)" || true
   status=$(fetch "$base/login" "$OUT_DIR/cerberus-login.html" --resolve "$host:443:$known_ip")
   report "- \`GET /login\` with \`--resolve $host:443:$known_ip\`: HTTP \`$status\`"
-  [[ "$status" == "200" ]] || return 1
+  # The way the real downloader will connect: normal DNS, no pinned IP.
+  local plain_status
+  plain_status=$(fetch "$base/login" "$OUT_DIR/cerberus-login-plain.html")
+  report "- \`GET /login\` with normal DNS (as the downloader will): HTTP \`$plain_status\`"
+  [[ "$status" == "200" && "$plain_status" == "200" ]] || return 1
   form=$(grep -ciE '<form' "$OUT_DIR/cerberus-login.html" || true)
   user_field=$(grep -ciE 'name="username"' "$OUT_DIR/cerberus-login.html" || true)
   report "- Login form present: $([[ $form -gt 0 ]] && echo yes || echo no)," \
