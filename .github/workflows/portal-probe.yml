@@ -3,13 +3,10 @@ name: Portal probe
 # Stage 2a diagnostic (docs/data-sources.md §5, item 1): from a GitHub-hosted runner, outside
 # Israel, can we reach the chains' portals and download price files, and do file names use
 # Israel local time or UTC? The logic and the time-zone decision rule are in the script.
+# Results: docs/data-sources.md §2.13 and §2.15, ADR 0006. Manual only: re-run it when a portal
+# changes or a new chain is considered (Actions → Portal probe → Run workflow).
 on:
   workflow_dispatch:
-  push:
-    branches: [stage-2/geo-probe]
-    paths:
-      - .github/workflows/portal-probe.yml
-      - .github/scripts/portal-probe.sh
 
 permissions:
   contents: read
