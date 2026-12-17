@@ -11,9 +11,19 @@ It's important that I understand every line, so:
 
 ## Current status
 - Current stage: 2 (data pipeline), in progress. Sub-stages: 2a portal probe (done 2026-12-17),
-  2b Core contracts + file-name parsing (next; plan awaiting approval), 2c Shufersal parser,
-  2d database loader, 2e Shufersal downloader + Worker wiring (--chains, WSL timer),
-  2f Carrefour, 2g Rami Levy (Cerberus), 2h CBS locality import.
+  2b Core contracts + file-name parsing (done 2026-12-18, awaiting review), 2c Shufersal
+  parser (next), 2d database loader, 2e Shufersal downloader + Worker wiring (--chains, WSL
+  timer), 2f Carrefour, 2g Rami Levy (Cerberus), 2h CBS locality import.
+- Completed in stage 2b (ADR 0007):
+  - src/Core/Ingestion: IChainParser, IPriceFileReader / IStoresFileReader (header first, then
+    items streamed as IAsyncEnumerable), PriceItem / PriceFileHeader / StoreRecord,
+    FileNameParser (strict; Stores time from the header), IsraelTime (Asia/Jerusalem on every OS).
+  - Clock-change rules: skipped spring hour → winter time UTC+2 (SkippedHour); repeated autumn
+    hour → first occurrence, summer time UTC+3 (RepeatedHour). Core reports the issue in
+    PublishedFileName.PublishedAtIssue; the Worker must log it and record it with the ingest run
+    (2d/2e).
+  - tests/UnitTests (xUnit v3, Core only): 54 tests, pass on Windows and Linux (CI).
+  - WSL has no .NET yet; the Worker timer in 2e needs it.
 - Completed in stage 2a (portal probe, data-sources.md §2.13–2.15, ADR 0006):
   - .github/workflows/portal-probe.yml (manual only) + .github/scripts/portal-probe.sh. No
     credentials, no TLS bypass.
