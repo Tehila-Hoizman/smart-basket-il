@@ -7,6 +7,7 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/IntegrationTests/SmartBasket.IntegrationTests.csproj" />
+    <Project Path="tests/UnitTests/SmartBasket.UnitTests.csproj" />
   </Folder>
   <Folder Name="/tools/">
     <Project Path="tools/Inspector/Inspector.csproj" />
