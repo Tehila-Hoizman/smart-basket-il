@@ -28,6 +28,9 @@ Verification of the file-name timestamp ([data-sources.md §2.13](../data-source
 - **Time zone:** Israel local time with no offset. This is confirmed for Rami Levy: the name time
   read as UTC would be later than the download. It is very likely for Carrefour and consistent
   for Shufersal. A live check of both is still open.
+  - **Update 2026-12-17:** the live check confirmed **Israel local time for all three chains**
+    (Shufersal from GitHub Actions, Carrefour from WSL; [data-sources.md §2.13](../data-sources.md)).
+    The decision below is unchanged.
 
 ## Decision
 

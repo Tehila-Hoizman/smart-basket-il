@@ -10,8 +10,26 @@ It's important that I understand every line, so:
 - Write all code, names, comments and docs in English. Talk to me in English.
 
 ## Current status
-- Current stage: 1 (solution skeleton) — completed 2026-12-17. Stage 2 not started; waiting
-  for approval.
+- Current stage: 2 (data pipeline), in progress. Sub-stages: 2a portal probe (done 2026-12-17),
+  2b Core contracts + file-name parsing (next; plan awaiting approval), 2c Shufersal parser,
+  2d database loader, 2e Shufersal downloader + Worker wiring (--chains, WSL timer),
+  2f Carrefour, 2g Rami Levy (Cerberus), 2h CBS locality import.
+- Completed in stage 2a (portal probe, data-sources.md §2.13–2.15, ADR 0006):
+  - .github/workflows/portal-probe.yml (manual only) + .github/scripts/portal-probe.sh. No
+    credentials, no TLS bypass.
+  - From GitHub Actions: Shufersal and Cerberus reachable; Carrefour blocked (TCP dropped).
+  - File-name time zone: Israel local time for all three chains (live check with an explicit
+    decision rule: Israel local / UTC / inconclusive).
+  - WSL is not intercepted by Netspark: all three portals return 200 with full TLS validation.
+  - Carrefour lists files as JS (`const path`, `const files`); download URL
+    https://prices.carrefour.co.il/<path>/<name>.
+- ADR 0006: one host in Israel runs the Worker for ALL chains (not split by chain); the Worker
+  gets a --chains option so a chain can move hosts by configuration only. Development: WSL
+  systemd timer, no self-hosted runner. Production host: stage 6, preferred candidate Oracle
+  Cloud Always Free in il-jerusalem-1, checks first (Carrefour from Israeli cloud IPs, idle
+  reclamation, capacity, home region, card). This replaces "Worker scheduled via GitHub
+  Actions" below; GitHub Actions keeps CI.
+- Stage 1 (solution skeleton) — completed 2026-12-17.
 - Completed in stage 1:
   - Local PostgreSQL 18.7 + pgvector 1.0.0 + pg_trgm in WSL 2 Ubuntu (disk on D:), on
     127.0.0.1:5433; databases smartbasket_dev and smartbasket_test; app role smartbasket
@@ -53,9 +71,10 @@ It's important that I understand every line, so:
   - PostgreSQL 18 everywhere (WSL, CI image, Neon). Migrations are applied by the developer
     (dotnet ef), by the test fixture, and in production by CI (stage 6), never by the app.
 - Open issues (details in /docs/data-sources.md, section 5):
-  - First task of stage 2: test downloads from a GitHub Actions workflow (possible
-    geo-blocking outside Israel). In the same run, confirm the file-name time zone for
-    Carrefour and Shufersal (Rami Levy is already confirmed as Israel local time).
+  - Sunday 2026-12-20 morning: re-run of the portal probe (run 50107148332) to recheck Cerberus
+    DNS from abroad (informational only; the Worker runs in Israel anyway).
+  - Parser tests (2c onward): a Price file with very few items or none must parse cleanly;
+    fixtures are small cuts of the real samples, with a README naming each source file.
   - Stage 2 ingestion rules from ADR 0004: process each store's files in published_at order
     (skip and log older files); bulk load must handle the unique price index (e.g. COPY into
     a staging table, then INSERT … ON CONFLICT DO NOTHING); log a warning when a store's
