@@ -21,13 +21,46 @@ report() {
   if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then echo "$*" >> "$GITHUB_STEP_SUMMARY"; fi
 }
 
-# fetch URL OUTPUT_FILE: prints the HTTP status, or "curl-exit-N" if the request itself failed
-# (DNS, TCP, TLS, timeout). curl's own error message goes to stderr, so it shows in the log.
+# fetch URL OUTPUT_FILE [EXTRA_CURL_OPTIONS...]: prints the HTTP status, or "curl-exit-N" if the
+# request itself failed (DNS, TCP, TLS, timeout). curl's own error message goes to stderr, so it
+# shows in the log.
 fetch() {
   local url="$1" out="$2" code rc=0
+  shift 2
   code=$(curl --silent --show-error --location --max-time 60 --retry 2 --retry-delay 5 \
-    --user-agent "$USER_AGENT" --output "$out" --write-out '%{http_code}' "$url") || rc=$?
+    --user-agent "$USER_AGENT" --output "$out" --write-out '%{http_code}' "$@" "$url") || rc=$?
   if (( rc != 0 )); then echo "curl-exit-$rc"; else echo "$code"; fi
+}
+
+# dns_check HOST [SERVER]: reports the DNS status and A records for HOST, through SERVER or, without
+# it, the runner's own resolver. Prints the first IPv4 address (empty if none).
+dns_check() {
+  local host="$1" server="${2:-}" out status ips label
+  label="${server:-runner resolver}"
+  out=$(dig +time=5 +tries=2 ${server:+"@$server"} "$host" A 2>&1 || true)
+  status=$(grep -oE 'status: [A-Z]+' <<<"$out" | head -n 1 | cut -d' ' -f2 || true)
+  ips=$(awk '$4 == "A" { print $5 }' <<<"$out" | paste -sd, - || true)
+  if [[ -z "$status" ]]; then
+    report "- DNS \`$host\` via $label: **no answer** ($(grep -m1 -oE ';; .*' <<<"$out" || echo 'no output'))" >&2
+  else
+    report "- DNS \`$host\` via $label: status \`$status\`, A: \`${ips:-none}\`" >&2
+  fi
+  echo "${ips%%,*}"
+}
+
+# tcp_check IP PORT LABEL: a bare TCP connect, no TLS and no HTTP. Distinguishes "open",
+# "refused" (a host answered with a reset) and "timeout" (packets silently dropped: a firewall).
+tcp_check() {
+  local ip="$1" port="$2" label="$3" err rc=0 start ms
+  start=$(date +%s%N)
+  err=$(timeout 15 bash -c "exec 3<>/dev/tcp/$ip/$port" 2>&1) || rc=$?
+  ms=$(( ($(date +%s%N) - start) / 1000000 ))
+  case "$rc" in
+    0) report "- TCP $label \`$ip:$port\`: ✅ **open** (${ms} ms)" ;;
+    124) report "- TCP $label \`$ip:$port\`: ❌ **timeout** after 15 s (no reply at all: packets dropped)" ;;
+    *) report "- TCP $label \`$ip:$port\`: ❌ **failed** after ${ms} ms (${err##*: })" ;;
+  esac
+  return "$rc"
 }
 
 # newest_price_name FILE CHAIN_CODE [STORE_CODE]: the newest "Price" (delta) file name in a
@@ -141,8 +174,28 @@ probe_shufersal() {
 }
 
 probe_carrefour() {
-  local chain=7290055700007 base="https://prices.carrefour.co.il" status name url ts
+  local chain=7290055700007 host="prices.carrefour.co.il" base="https://prices.carrefour.co.il"
+  local status name url ts ip public_ip control_ip
   report "### Carrefour ($base)"
+
+  # Run 1 (2026-12-17): the HTTPS request timed out. Is it DNS, or are TCP packets dropped?
+  ip=$(dns_check "$host")
+  public_ip=$(dns_check "$host" 8.8.8.8)
+  dns_check "$host" 1.1.1.1 > /dev/null
+  ip="${ip:-$public_ip}"
+  if [[ -z "$ip" ]]; then
+    report "- ❌ No IP address from any resolver"
+    return 1
+  fi
+
+  # Control: the same TCP test against Shufersal, which works, proves the test itself is sound.
+  control_ip=$(dns_check prices.shufersal.co.il 2> /dev/null)
+  [[ -z "$control_ip" ]] || tcp_check "$control_ip" 443 "control (Shufersal)" || true
+
+  if ! tcp_check "$ip" 443 "Carrefour"; then
+    report "- Skipping the HTTPS listing: no TCP connection"
+    return 1
+  fi
 
   status=$(fetch "$base/" "$OUT_DIR/carrefour.html")
   report "- Listing (home page): HTTP \`$status\`"
@@ -171,12 +224,31 @@ probe_carrefour() {
 }
 
 probe_cerberus() {
-  local base="https://url.publishedprices.co.il" status form user_field
+  local host="url.publishedprices.co.il" base="https://url.publishedprices.co.il"
+  # PROBE ONLY: the address the name resolved to from Israel on 2026-12-17 (local resolver and
+  # 8.8.8.8). It isolates DNS from reachability. The real downloader must never use a fixed IP.
+  local known_ip="194.90.26.22"
+  local status form user_field ns ns_ip
   report "### Cerberus / Rami Levy ($base)"
   report "- Reachability only. No credentials are sent."
 
-  status=$(fetch "$base/login" "$OUT_DIR/cerberus-login.html")
-  report "- \`GET /login\`: HTTP \`$status\`"
+  # Run 1 (2026-12-17): "Could not resolve host". Which resolvers fail, and does the domain's
+  # own (authoritative) name server answer a query from this runner?
+  dns_check "$host" > /dev/null
+  dns_check "$host" 8.8.8.8 > /dev/null
+  dns_check "$host" 1.1.1.1 > /dev/null
+  ns=$(dig +short +time=5 +tries=2 NS publishedprices.co.il @8.8.8.8 2>/dev/null | head -n 1 || true)
+  report "- Authoritative name server (via 8.8.8.8): \`${ns:-none found}\`"
+  if [[ -n "$ns" ]]; then
+    ns_ip=$(dig +short +time=5 +tries=2 A "$ns" @8.8.8.8 2>/dev/null | grep -E '^[0-9.]+$' | head -n 1 || true)
+    [[ -z "$ns_ip" ]] || dns_check "$host" "$ns_ip" > /dev/null
+  fi
+
+  # Reachability without DNS: TCP, then HTTPS pinned to the known IP with --resolve. TLS is still
+  # fully validated: curl checks the certificate against the host name, not the IP.
+  tcp_check "$known_ip" 443 "Cerberus (known IP)" || true
+  status=$(fetch "$base/login" "$OUT_DIR/cerberus-login.html" --resolve "$host:443:$known_ip")
+  report "- \`GET /login\` with \`--resolve $host:443:$known_ip\`: HTTP \`$status\`"
   [[ "$status" == "200" ]] || return 1
   form=$(grep -ciE '<form' "$OUT_DIR/cerberus-login.html" || true)
   user_field=$(grep -ciE 'name="username"' "$OUT_DIR/cerberus-login.html" || true)

@@ -30,6 +30,10 @@ jobs:
           echo "Israel now: $(TZ=Asia/Jerusalem date '+%Y-%m-%d %H:%M:%S %Z (%z)')"
           curl --version | head -n 1
 
+      # The DNS checks use dig. Install it only if the runner image lacks it.
+      - name: Ensure dig
+        run: command -v dig || (sudo apt-get update -q && sudo apt-get install -y -q bind9-dnsutils)
+
       # Each probe runs even if an earlier one failed (!cancelled()); any failure fails the job.
       - name: Shufersal (public)
         if: ${{ !cancelled() }}
