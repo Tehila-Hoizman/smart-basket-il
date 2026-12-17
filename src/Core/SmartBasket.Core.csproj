@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Domain entities and interfaces. No package references: Core must not depend on
+       EF Core, database drivers or AI provider SDKs (ADR 0003). -->
+
+</Project>
