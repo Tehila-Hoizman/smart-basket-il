@@ -37,6 +37,7 @@ It's important that I understand every line, so:
     is already confirmed as Israel local time).
   - Cerberus (Rami Levy) needs login + session cookie; credentials via User Secrets.
   - Barcode normalization (8/12 → 13 digits, short internal codes): ADR in stage 3.
+    products.barcode deliberately has no unique index until that ADR decides the rules.
 - Update this section at the end of every stage: stage number, what was completed,
   and any open issues.
 

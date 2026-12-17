@@ -435,7 +435,7 @@ in stage 2.
 | 4 | **Carrefour store-ID mismatch** between the file name and the XML header (2.6). | **Resolved** | [ADR 0001](adr/0001-store-id-from-file-name.md): the file name wins. The header ID goes to `internal_code`. Mismatches are logged in `ingest_runs`. |
 | 5 | **Picking the latest PriceFull.** There are several per store per day. | Design | List the portal's files, group by (chain, store), and take the newest timestamp from the file name. |
 | 6 | **City codes.** `City` is an official CBS locality code (2.3). | Design (city **decided: Jerusalem**) | Import the official CBS locality list (stage 1 or 2). |
-| 7 | **Barcode normalization** (padding 8/12 → 13, short internal codes). | Open decision | ADR in stage 3 (section 3). |
+| 7 | **Barcode normalization** (padding 8/12 → 13, short internal codes). | Open decision | ADR in stage 3 (section 3). Until then, `products.barcode` deliberately has **no unique index**. |
 | 8 | **Deltas aren't change sets:** full snapshots (Rami Levy) and repeated unchanged items (Carrefour), see 2.8. | Design | Always compare with the last stored price before inserting. |
 | 8a | **Duplicate items within one file** (Carrefour, 2.12). | Design | Deduplicate by `ItemCode` per file. Log conflicting duplicates. |
 | 8b | **Staleness** (2.9). | Decided | [ADR 0002](adr/0002-staleness-from-publication-time.md): the 48-hour warning uses `published_at` from the file name, not fetch time and not `PriceUpdateTime`. `fetched_at` is kept for Worker monitoring. |
