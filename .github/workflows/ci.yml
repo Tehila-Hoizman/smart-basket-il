@@ -1,0 +1,73 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A newer push to the same branch or PR cancels the run still in progress.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    services:
+      # Same image family as local development (ADR 0005): PostgreSQL 18 with pgvector.
+      postgres:
+        image: pgvector/pgvector:pg18-trixie
+        env:
+          # Throwaway password, not a secret: the container lives only for this job, inside
+          # the runner, holds no data, and is reachable only from this job (ADR 0005, D5).
+          # It also lets pull requests from forks run the tests (they cannot read secrets).
+          POSTGRES_PASSWORD: ci-throwaway-password
+          POSTGRES_DB: smartbasket_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d smartbasket_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+
+    env:
+      DOTNET_NOLOGO: true
+      DOTNET_CLI_TELEMETRY_OPTOUT: true
+      # The superuser "postgres" here, so the migration's CREATE EXTENSION runs for real
+      # (locally the extensions are pre-created by an admin instead).
+      ConnectionStrings__SmartBasketTest: Host=127.0.0.1;Port=5432;Database=smartbasket_test;Username=postgres;Password=ci-throwaway-password
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: Restore tools
+        run: dotnet tool restore
+
+      - name: Restore
+        run: dotnet restore SmartBasket.slnx
+
+      - name: Build (warnings are errors)
+        run: dotnet build SmartBasket.slnx --no-restore --configuration Release
+
+      # Fails if an entity or mapping changed without a matching migration.
+      - name: Check for missing migrations
+        run: >-
+          dotnet ef migrations has-pending-model-changes
+          --project src/Infrastructure
+          --startup-project src/Api
+          --configuration Release
+          --no-build
+
+      - name: Test
+        run: dotnet test --solution SmartBasket.slnx --no-build --configuration Release
