@@ -29,7 +29,7 @@ files that chains are legally required to publish.
 |---|---|---|
 | 0 | Data exploration: sample files, format analysis, chain selection | ✅ Done |
 | 1 | Solution skeleton, local Postgres + pgvector, first migration, CI | ✅ Done |
-| 2 | Data pipeline: per-chain parsers, bulk loading, ingest runs | In progress (portal probe done) |
+| 2 | Data pipeline: per-chain parsers, bulk loading, ingest runs | In progress (portal probe, file-name parsing and parser contracts done) |
 | 3 | Catalog unification: barcode linking, embeddings, model-based matching | Not started |
 | 4 | List matching + evaluation (parse → retrieve → rank), baseline measurement | Not started |
 | 5 | Angular UI (RTL, streaming) | Not started |
@@ -38,13 +38,16 @@ files that chains are legally required to publish.
 
 What exists today:
 - **The solution skeleton** (`SmartBasket.slnx`, [ADR 0003](docs/adr/0003-solution-structure.md)):
-  - `src/Core`: domain entities, with no package dependencies;
+  - `src/Core`: domain entities, the parser contracts (`IChainParser`) and file-name parsing with
+    Israel-time conversion, with no package dependencies;
   - `src/Infrastructure`: EF Core + Npgsql + pgvector, entity mappings, and the `InitialSchema`
     migration ([ADR 0004](docs/adr/0004-schema-management.md));
   - `src/Api`: ASP.NET Core minimal API, currently only `GET /health`;
   - `src/Worker`: the ingestion console app, currently only a database check;
   - `tests/IntegrationTests`: 7 tests against a real PostgreSQL. They cover the schema,
     the pgvector round trip, price idempotency and `/health`.
+  - `tests/UnitTests`: fast tests with no database: file names and the Israel-time rules
+    (including both clock-change hours), on Windows and Linux.
 - **CI** ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)): build with warnings as errors,
   a check for missing migrations, and the tests against a PostgreSQL 18 + pgvector container.
 - **[`tools/Inspector`](tools/Inspector/Program.cs)**: a .NET console tool that streams each price
@@ -94,6 +97,7 @@ From [docs/data-sources.md](docs/data-sources.md):
 | [0004](docs/adr/0004-schema-management.md) | EF Core migrations with snake_case names; the first schema's rules (store key, idempotent prices) |
 | [0005](docs/adr/0005-local-database-setup.md) | Local PostgreSQL 18 + pgvector in WSL 2 (Docker Desktop is not available); a service container in CI |
 | [0006](docs/adr/0006-worker-location.md) | The Worker runs in Israel, on one host for all chains (Carrefour blocks foreign addresses); WSL timer in development, production host in stage 6 |
+| [0007](docs/adr/0007-parser-design-and-israel-time.md) | One parser per chain from shared streaming readers; strict file-name parsing; explicit rules for Israel's clock-change hours |
 
 Each ADR records the context, the decision, the alternatives considered and the trade-offs.
 
