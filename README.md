@@ -29,7 +29,7 @@ files that chains are legally required to publish.
 |---|---|---|
 | 0 | Data exploration: sample files, format analysis, chain selection | ✅ Done |
 | 1 | Solution skeleton, local Postgres + pgvector, first migration, CI | ✅ Done |
-| 2 | Data pipeline: per-chain parsers, bulk loading, ingest runs | Not started |
+| 2 | Data pipeline: per-chain parsers, bulk loading, ingest runs | In progress (portal probe done) |
 | 3 | Catalog unification: barcode linking, embeddings, model-based matching | Not started |
 | 4 | List matching + evaluation (parse → retrieve → rank), baseline measurement | Not started |
 | 5 | Angular UI (RTL, streaming) | Not started |
@@ -79,7 +79,7 @@ From [docs/data-sources.md](docs/data-sources.md):
 |---|---|
 | Frontend | Angular + Angular Material, full RTL / Hebrew |
 | API | ASP.NET Core Web API (.NET) |
-| Ingestion Worker | .NET console app (`GZipStream` + `XmlReader`, streaming), scheduled with GitHub Actions |
+| Ingestion Worker | .NET console app (`GZipStream` + `XmlReader`, streaming), run on a host in Israel, because one portal blocks foreign addresses ([ADR 0006](docs/adr/0006-worker-location.md)) |
 | Database | PostgreSQL + pgvector + pg_trgm, EF Core + Npgsql, binary COPY for bulk loads |
 | AI | `Microsoft.Extensions.AI` (`IChatClient`, `IEmbeddingGenerator`), starting with Gemini; the provider is selected per task in configuration |
 | Hosting | Free tiers: Neon (Postgres), static hosting (Angular), Render / Azure App Service (API) |
@@ -93,6 +93,7 @@ From [docs/data-sources.md](docs/data-sources.md):
 | [0003](docs/adr/0003-solution-structure.md) | Four layers with a package-free Core, minimal APIs, central package versions |
 | [0004](docs/adr/0004-schema-management.md) | EF Core migrations with snake_case names; the first schema's rules (store key, idempotent prices) |
 | [0005](docs/adr/0005-local-database-setup.md) | Local PostgreSQL 18 + pgvector in WSL 2 (Docker Desktop is not available); a service container in CI |
+| [0006](docs/adr/0006-worker-location.md) | The Worker runs in Israel, on one host for all chains (Carrefour blocks foreign addresses); WSL timer in development, production host in stage 6 |
 
 Each ADR records the context, the decision, the alternatives considered and the trade-offs.
 

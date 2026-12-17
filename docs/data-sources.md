@@ -308,10 +308,36 @@ and with the latest `LastSaleDateTime` inside each file:
 - At the autumn clock change, one local hour occurs twice, so a name time in that hour is
   ambiguous. Treat it as the earlier (daylight-time) instant. The effect is at most one hour on a
   48-hour threshold.
-- **Open item:** confirm Carrefour and Shufersal live by comparing the newest file name on each
-  portal with the current time. Claude Code's environment could not do it, because the local
-  network blocks the TLS handshake (`HTTP 000`, see 2.14). The GitHub Actions download test (section 5, item 1) runs in UTC and is the
-  natural place for this check: log `newest file-name time` next to `UtcNow` for each chain.
+- ~~Open item: confirm Carrefour and Shufersal live.~~ **Resolved on 2026-12-17**, see below.
+
+**Live check (2026-12-17): all three chains use Israel local time.** The newest `Price` file name on
+each portal was compared with the current time, using this decision rule (implemented in
+[`.github/scripts/portal-probe.sh`](../.github/scripts/portal-probe.sh)):
+
+> **gap = (file-name time read as if it were UTC) − UtcNow.** Israel is UTC+2 in December.
+> - **Israel local time:** the newest file is at most about an hour old, so the name is about
+>   **2 hours AHEAD** of UtcNow: `offset − 60 min ≤ gap ≤ offset + 15 min` (+60 to +135 min in
+>   winter).
+> - **UTC:** the name is **at or slightly BEHIND** UtcNow, within about an hour:
+>   `−75 min ≤ gap ≤ +15 min`.
+> - **Anything else is INCONCLUSIVE** (no recent file, a gap over 3 hours, or a gap between the two
+>   bands). Report it, don't guess. Nights and weekends (Shabbat) may have no fresh files.
+> - The Israel offset is read from the tz database. If it isn't +2 h or +3 h (for example, Git Bash
+>   on Windows has no tz database and silently uses +0, which makes the bands overlap), the result
+>   is INCONCLUSIVE.
+> - The ±15 min margins allow for clock differences between the portal and the machine running the check.
+
+| Chain | Where checked | Newest `Price` name | UtcNow | Gap | Verdict |
+|---|---|---|---|---|---|
+| Shufersal | GitHub Actions run 1 | 17 Dec 18:00:00 | 16:39:53 | +80 min | **Israel local time** |
+| Shufersal | GitHub Actions run 2 | 17 Dec 18:00:00 | 16:54:31 | +65 min | **Israel local time** |
+| Shufersal | GitHub Actions run 3 | 17 Dec 18:00:00 | 16:55:57 | +64 min | **Israel local time** |
+| Carrefour | WSL in Israel (the portal blocks the runner, 2.15) | 17 Dec 19:00:20 | 17:04:10 | +116 min | **Israel local time** |
+| Rami Levy | (stage 0 evidence above) | | | | **Israel local time** |
+
+A name time 64–116 minutes **after** UtcNow cannot be UTC: those files would not exist yet. The
+Carrefour listing also shows each file's `modified` time (`18:01 17-12-2026` for the name
+`…-20261217-180003`), in the same local clock.
 
 ### 2.14 Network access from Israel (checked 2026-12-17)
 All three portals were tested from the development machine in Israel:
@@ -341,8 +367,43 @@ network**, not from the portals:
 this. If a certificate problem shows up where the Worker runs, fix the environment (trust store,
 proxy, network), not the validation.
 
-Access from **outside Israel** is still unverified. It remains open item 1 in section 5, the
-GitHub Actions download test.
+**WSL 2 is not affected (checked 2026-12-17).** One `curl` per portal from the Ubuntu distro, with
+full TLS validation (no `-k`): all three returned HTTP 200 with `ssl_verify_result=0`, and each
+certificate was issued by the portal's real public CA, not Netspark:
+
+| Portal | Issuer seen from WSL |
+|---|---|
+| prices.shufersal.co.il | DigiCert, `GeoTrust TLS RSA CA G1` |
+| prices.carrefour.co.il | Let's Encrypt, `YR2` |
+| url.publishedprices.co.il | `SSL.com TLS Issuing RSA CA R1` |
+
+So the development Worker can run in WSL with Ubuntu's normal trust store
+([ADR 0006](adr/0006-worker-location.md), [dev-setup.md §4.4](dev-setup.md#4-local-postgresql-in-wsl-2)).
+
+Access from **outside Israel**: see 2.15.
+
+### 2.15 Access from outside Israel: GitHub Actions probe (2026-12-17)
+The workflow [`portal-probe.yml`](../.github/workflows/portal-probe.yml) (manual, `workflow_dispatch`)
+runs [`portal-probe.sh`](../.github/scripts/portal-probe.sh) on a GitHub-hosted `ubuntu-latest`
+runner, outside Israel. It never sends credentials and never disables TLS checks. Three runs on
+Thursday 17 Dec, 18:39–18:56 Israel time:
+
+| Portal | Run 1 | Runs 2 and 3 (DNS and TCP checks added) | Conclusion |
+|---|---|---|---|
+| **Shufersal** | Listing 200, newest `Price` downloaded (gzip) | Same | **Reachable.** Hosted on Azure North Europe (`*.northeurope.cloudapp.azure.com`); files on Azure Blob Storage (`pricesprodpublic.blob.core.windows.net`) |
+| **Carrefour** | HTTPS: `curl: (28) Connection timed out` (3 × 60 s) | DNS OK through the runner resolver, 8.8.8.8 and 1.1.1.1 (`193.108.195.180`). **TCP 443: timeout after 15 s, no reply.** Control: TCP to Shufersal opened in 80–128 ms | **Blocked outside Israel.** Packets are silently dropped: a geo-filtering firewall |
+| **Cerberus** (Rami Levy) | `curl: (6) Could not resolve host` (3 tries) | DNS OK through all 4 resolvers, including the authoritative `park2.livedns.co.il`. TCP 443 open. `GET /login`: 200 pinned with `--resolve` to the IP seen from Israel, and 200 with normal DNS. Login form present | **Reachable.** Run 1's DNS failure looks transient. A Sunday-morning re-run checks it again. |
+
+The fixed IP was used only in the probe, to separate DNS from reachability. **The real downloader
+never uses a fixed IP.**
+
+**Consequence:** Carrefour can only be fetched from an Israeli address, so the Worker runs in
+Israel, for all chains ([ADR 0006](adr/0006-worker-location.md)).
+
+**Carrefour file links (for the stage 2 downloader).** The home page has no `href` to the files.
+It embeds the list as JavaScript: `const path = '20261217'` and
+`const files = [{"name":"Price7290055700007-001-467-20261217-180003.gz","size":210913,"modified":"18:01 17-12-2026"}, …]`.
+The download URL is `https://prices.carrefour.co.il/<path>/<name>` (verified: HTTP 200, gzip).
 
 ---
 
@@ -403,7 +464,10 @@ vary by chain**, and by time of day:
 - Shufersal's `PriceFull` is smaller (0.32 MB).
 - A Rami Levy delta can be 25–55 KB, or a full 788 KB snapshot (2.8).
 
-The Worker must not assume a typical size.
+The Worker must not assume a typical size. The live checks on 2026-12-17 confirm the spread:
+Shufersal store 609's 18:00 delta had **1 item (494 bytes)**, while Carrefour store 467's 18:00 delta
+had **3,290 items (210 KB)**, against 4–11 items in the 16 Dec samples. A delta with very few
+items, or none, must parse cleanly.
 
 Database estimate for the MVP city, Jerusalem: 38 stores (23 Shufersal + 11 Rami Levy +
 4 Carrefour).
@@ -429,7 +493,7 @@ in stage 2.
 
 | # | Item | Type | Next step |
 |---|---|---|---|
-| 1 | **Geo-blocking.** Some portals may block requests from outside Israel. GitHub Actions and Render/Azure usually run outside Israel. Access **from Israel** is confirmed for all three portals (2.14). | Risk (open) | **Test downloads from all three portals in a GitHub Actions workflow** at the start of stage 2, before building the Worker scheduling. In the same run, log the newest file-name time against `UtcNow` to confirm the time zone (2.13). Fallbacks: an Israeli-region runner, or a self-hosted runner. |
+| 1 | **Geo-blocking.** Some portals may block requests from outside Israel. | **Resolved** (2.15) | Tested from GitHub Actions on 2026-12-17: **Carrefour is blocked** (TCP dropped); Shufersal and Cerberus are reachable. [ADR 0006](adr/0006-worker-location.md): one host in Israel runs all chains: WSL during development, production host chosen in stage 6 (Oracle Cloud Jerusalem is the preferred candidate, with checks listed in the ADR). |
 | 2 | **Cerberus login (Rami Levy).** It requires a username login, and downloads (`https://url.publishedprices.co.il/file/d/<file name>`) need the session cookie. | Design | The downloader must log in, keep the cookie (`CookieContainer`), and log in again when the session expires. The username goes in User Secrets / env vars. |
 | 3 | **Netiv Hesed** (app.netiv-hesed.com) is behind Cloudflare and blocks automated or foreign traffic. | Excluded | Not suitable for the MVP. |
 | 4 | **Carrefour store-ID mismatch** between the file name and the XML header (2.6). | **Resolved** | [ADR 0001](adr/0001-store-id-from-file-name.md): the file name wins. The header ID goes to `internal_code`. Mismatches are logged in `ingest_runs`. |
@@ -439,7 +503,7 @@ in stage 2.
 | 8 | **Deltas aren't change sets:** full snapshots (Rami Levy) and repeated unchanged items (Carrefour), see 2.8. | Design | Always compare with the last stored price before inserting. |
 | 8a | **Duplicate items within one file** (Carrefour, 2.12). | Design | Deduplicate by `ItemCode` per file. Log conflicting duplicates. |
 | 8b | **Staleness** (2.9). | Decided | [ADR 0002](adr/0002-staleness-from-publication-time.md): the 48-hour warning uses `published_at` from the file name, not fetch time and not `PriceUpdateTime`. `fetched_at` is kept for Worker monitoring. |
-| 8c | **File-name time zone** (2.13). | Partly verified | Rami Levy is confirmed Israel local time. Carrefour and Shufersal are very likely local. Confirm live (see item 1). Convert from `Asia/Jerusalem`. |
+| 8c | **File-name time zone** (2.13). | **Resolved** | All three chains use Israel local time (live check, 2.13). Convert from `Asia/Jerusalem`. |
 | 8d | **Shufersal `Stores` file name** has a truncated time (2.13). | Design | For `Stores` files, take the time from the header, not the file name. |
 | 9 | **Placeholder `"לא ידוע"`** and free-text units (2.10). | Data quality | Normalize to `null` in the parser. Unit normalization belongs in stage 3. |
 | 10 | **Sample size.** One store per chain on one day. | Limitation | Recheck the counts in this document after the first full ingest. |
