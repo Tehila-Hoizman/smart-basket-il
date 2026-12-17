@@ -11,8 +11,8 @@ It's important that I understand every line, so:
 
 ## Current status
 - Current stage: 2 (data pipeline), in progress. Sub-stages: 2a portal probe (done 2026-12-17),
-  2b Core contracts + file-name parsing (done 2026-12-18, awaiting review), 2c Shufersal
-  parser (next), 2d database loader, 2e Shufersal downloader + Worker wiring (--chains, WSL
+  2b Core contracts + file-name parsing (done and merged 2026-12-18), 2c Shufersal
+  parser (next; plan awaiting approval), 2d database loader, 2e Shufersal downloader + Worker wiring (--chains, WSL
   timer), 2f Carrefour, 2g Rami Levy (Cerberus), 2h CBS locality import.
 - Completed in stage 2b (ADR 0007):
   - src/Core/Ingestion: IChainParser, IPriceFileReader / IStoresFileReader (header first, then
@@ -37,8 +37,7 @@ It's important that I understand every line, so:
   gets a --chains option so a chain can move hosts by configuration only. Development: WSL
   systemd timer, no self-hosted runner. Production host: stage 6, preferred candidate Oracle
   Cloud Always Free in il-jerusalem-1, checks first (Carrefour from Israeli cloud IPs, idle
-  reclamation, capacity, home region, card). This replaces "Worker scheduled via GitHub
-  Actions" below; GitHub Actions keeps CI.
+  reclamation, capacity, home region, card). GitHub Actions keeps CI and the manual probe.
 - Stage 1 (solution skeleton) — completed 2026-12-17.
 - Completed in stage 1:
   - Local PostgreSQL 18.7 + pgvector 1.0.0 + pg_trgm in WSL 2 Ubuntu (disk on D:), on
@@ -130,7 +129,9 @@ to publish (Food Act, 2014):
 - Frontend: Angular + Angular Material, full RTL and Hebrew support.
 - Backend: ASP.NET Core Web API (latest stable .NET).
 - Worker: a separate .NET console app that streams and parses the files
-  (GZipStream + XmlReader), scheduled via GitHub Actions.
+  (GZipStream + XmlReader). It runs hourly on one host in Israel for all chains, because
+  Carrefour blocks foreign IPs (ADR 0006): a WSL systemd timer during development, the
+  production host chosen in stage 6. A --chains option lets a chain move hosts by configuration.
 - Database: PostgreSQL + pgvector + pg_trgm, accessed via EF Core + Npgsql +
   Pgvector.EntityFrameworkCore. Use Npgsql binary COPY for bulk loading.
 - AI: Microsoft.Extensions.AI (IChatClient / IEmbeddingGenerator), starting with Gemini.
@@ -240,7 +241,8 @@ Results are saved to a file (with provider, model, prompt version) so runs can b
    eval runner. First baseline measurement.
 5. Angular: input screen, matches screen (with choosing alternatives), results screen.
    RTL and streaming.
-6. Deployment: Neon, API hosting, Angular hosting, GitHub Actions for the Worker (hourly).
+6. Deployment: Neon, API hosting, Angular hosting, and the Worker's production host in Israel
+   (hourly; ADR 0006: Oracle Cloud Jerusalem preferred, its checks first).
 7. Improvements: users, saved lists, feedback, admin screen, simple promotions,
    price-history chart, and a Gemini vs. Claude comparison using the eval.
 
