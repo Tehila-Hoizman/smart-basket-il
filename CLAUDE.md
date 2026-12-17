@@ -10,8 +10,27 @@ It's important that I understand every line, so:
 - Write all code, names, comments and docs in English. Talk to me in English.
 
 ## Current status
-- Current stage: 0 (exploration) — completed 2026-12-17. Stage 1 not started; waiting
+- Current stage: 1 (solution skeleton) — completed 2026-12-17. Stage 2 not started; waiting
   for approval.
+- Completed in stage 1:
+  - Local PostgreSQL 18.7 + pgvector 1.0.0 + pg_trgm in WSL 2 Ubuntu (disk on D:), on
+    127.0.0.1:5433; databases smartbasket_dev and smartbasket_test; app role smartbasket
+    (not a superuser). Docker Desktop does not install on Windows 10 build 19045 (ADR 0005;
+    commands, changed WSL settings and how to revert them: docs/dev-setup.md §4).
+  - SmartBasket.slnx: src/Core (entities, no packages), src/Infrastructure (EF Core 11 +
+    Npgsql + Pgvector.EntityFrameworkCore 0.3.0, mappings, InitialSchema migration),
+    src/Api (minimal API, GET /health), src/Worker (database check, exit 0/1),
+    tests/IntegrationTests (xUnit v3, 7 tests), tools/Inspector. Central package versions
+    with transitive pinning; warnings as errors (ADR 0003).
+  - Schema rules (ADR 0004): stores unique on (chain_id, store_code), sub_chain_code
+    informational; chains.chain_code (13 digits, unique); prices unique on (chain_item_id,
+    store_id, valid_from) for idempotent ingestion; valid_from = file published_at;
+    prices.price_update_time display only; ingest_runs has file_type, store_id, finished_at.
+  - pgvector 0.3.0 verified on EF Core 11 by a round-trip test (similarity queries: stage 3).
+  - Connection strings in User Secrets (Api, Worker, IntegrationTests); tests refuse any
+    database whose name does not end in "_test".
+  - CI (.github/workflows/ci.yml): pgvector/pgvector:pg18-trixie service container,
+    Release build, migrations check, tests. Green on main.
 - Completed in stage 0:
   - Sample files from Shufersal, Rami Levy and Carrefour in /samples (one store each).
   - tools/Inspector: console tool that reports container, encoding, element tree, item
@@ -31,10 +50,16 @@ It's important that I understand every line, so:
   - The 48-hour staleness warning uses published_at, the file-name timestamp
     (yyyyMMdd-HHmmss, Israel local time → converted from Asia/Jerusalem to UTC), not fetch
     time and not PriceUpdateTime. fetched_at is stored too, for Worker monitoring (ADR 0002).
+  - PostgreSQL 18 everywhere (WSL, CI image, Neon). Migrations are applied by the developer
+    (dotnet ef), by the test fixture, and in production by CI (stage 6), never by the app.
 - Open issues (details in /docs/data-sources.md, section 5):
-  - Test downloads from a GitHub Actions workflow (possible geo-blocking outside Israel).
-    In the same run, confirm the file-name time zone for Carrefour and Shufersal (Rami Levy
-    is already confirmed as Israel local time).
+  - First task of stage 2: test downloads from a GitHub Actions workflow (possible
+    geo-blocking outside Israel). In the same run, confirm the file-name time zone for
+    Carrefour and Shufersal (Rami Levy is already confirmed as Israel local time).
+  - Stage 2 ingestion rules from ADR 0004: process each store's files in published_at order
+    (skip and log older files); bulk load must handle the unique price index (e.g. COPY into
+    a staging table, then INSERT … ON CONFLICT DO NOTHING); log a warning when a store's
+    sub_chain_code changes; import the CBS locality list.
   - Cerberus (Rami Levy) needs login + session cookie; credentials via User Secrets.
   - Barcode normalization (8/12 → 13 digits, short internal codes): ADR in stage 3.
     products.barcode deliberately has no unique index until that ADR decides the rules.

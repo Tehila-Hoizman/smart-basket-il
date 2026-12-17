@@ -1,7 +1,8 @@
 # Development Setup
 
 Local setup notes for the development machine (Windows 10, PowerShell + Git Bash).
-Project build and run instructions will be added in stage 1.
+The short build, test and run instructions are in the [README](../README.md#local-setup); this file
+has the machine-specific details behind them.
 
 Contents:
 1. Working behind a TLS-intercepting filter (Netspark)
@@ -93,10 +94,14 @@ Open a **new** terminal for it to take effect.
 > `echo $env:NODE_EXTRA_CA_CERTS` in a new terminal. `NODE_EXTRA_CA_CERTS` accepts **one file**, so if both filters ever intercept
 > Node traffic, put both certificates into one PEM file and point the variable at that file.
 
-### Still to verify in stage 1
-These tools are not tested yet behind the filter. Check each one when it is first used, and fix it
-with a trust-store change, never by disabling checks:
-- `dotnet restore` / NuGet (uses the Windows store; the revocation check behavior is unknown)
+### Other tools behind the filter
+Check each tool when it is first used, and fix it with a trust-store change, never by disabling
+checks:
+- `dotnet restore` / NuGet, `dotnet tool install`, `dotnet package search`: **checked 2026-12-17,
+  they work** with no changes (they use the Windows store).
+- `gh` (GitHub CLI) API calls: work, but on 2026-12-17 one call failed with `HTTP 401` after a
+  failed token refresh (`HTTP 500`), and worked again a few minutes later. If it persists:
+  `gh auth login`.
 - ~~Docker Desktop image pulls~~: not applicable. Docker Desktop does not install on this
   Windows build, so local Postgres runs in WSL instead (section 4).
 - WSL 2 (Ubuntu): **checked 2026-12-17, not intercepted.** From inside WSL, `apt.postgresql.org`,
@@ -313,6 +318,51 @@ only `127.0.0.1:5433`. A client that resolves `localhost` tries `::1` first, fai
 to IPv4, which adds a delay to every new connection.
 
 ### 4.7 Connection strings
-Set in the skeleton stage, once the projects exist, with `dotnet user-secrets`. Never in
-`appsettings*.json` or git. The developer runs those commands, so the password never appears in
-the chat.
+Stored in **User Secrets**, never in `appsettings*.json` or git. Each project has a `UserSecretsId`
+in its `.csproj`; the values live in `%APPDATA%\Microsoft\UserSecrets\<id>\secrets.json`,
+**unencrypted**, outside the repo.
+
+| Project | Key | Database |
+|---|---|---|
+| `src/Api` | `ConnectionStrings:SmartBasket` | `smartbasket_dev` |
+| `src/Worker` | `ConnectionStrings:SmartBasket` | `smartbasket_dev` |
+| `tests/IntegrationTests` | `ConnectionStrings:SmartBasketTest` | `smartbasket_test` |
+
+Set them from the repo root, in PowerShell. The password is read without echo; PowerShell's
+history file records only the variable names, never the value:
+```powershell
+$pw = Read-Host -AsSecureString "smartbasket password"
+$plain = [Net.NetworkCredential]::new('', $pw).Password
+$dev  = "Host=127.0.0.1;Port=5433;Database=smartbasket_dev;Username=smartbasket;Password=$plain"
+$test = "Host=127.0.0.1;Port=5433;Database=smartbasket_test;Username=smartbasket;Password=$plain"
+dotnet user-secrets set "ConnectionStrings:SmartBasket"     $dev  --project src/Api
+dotnet user-secrets set "ConnectionStrings:SmartBasket"     $dev  --project src/Worker
+dotnet user-secrets set "ConnectionStrings:SmartBasketTest" $test --project tests/IntegrationTests
+Remove-Variable pw, plain, dev, test
+```
+If the password contains `;` or `'`, it needs quoting inside the connection string.
+
+Where they are read:
+- **Api and Worker:** User Secrets load only in the `Development` environment. `dotnet run` sets
+  it through `Properties/launchSettings.json`, and `dotnet ef` uses it by default.
+- **Integration tests:** the fixture reads the project's User Secrets, then environment variables.
+  CI sets `ConnectionStrings__SmartBasketTest`. The tests **refuse to run** unless the database
+  name ends in `_test`, and they run the API host in a `Testing` environment, so the API's own
+  secrets (the dev database) never load during tests.
+
+### 4.8 Migrations and tests
+```powershell
+dotnet tool restore                                   # dotnet-ef 11.0.1, pinned in dotnet-tools.json
+dotnet ef database update --project src/Infrastructure --startup-project src/Api   # dev database
+dotnet ef migrations script --project src/Infrastructure --startup-project src/Api # review SQL, offline
+dotnet test                                           # migrates smartbasket_test itself, then runs
+```
+- **Adding a migration:** `dotnet ef migrations add <Name> --project src/Infrastructure
+  --startup-project src/Api --output-dir Persistence/Migrations`. Review its SQL with
+  `migrations script` before applying it. CI fails if the model changes without a migration.
+- **Generating or scripting a migration needs no database:** EF's design-time tools are allowed to
+  run without a connection string ([ADR 0004](adr/0004-schema-management.md)).
+- **The tests leave no data behind:** each database test runs in a transaction that is never
+  committed.
+- **`dotnet test` uses Microsoft.Testing.Platform** (opted in via `global.json`). The .NET 11 SDK
+  no longer runs xUnit v3 through the old VSTest runner.
