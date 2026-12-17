@@ -50,16 +50,25 @@ show 3 alternatives to choose from. Every price shows when it was last updated.
 ## Data source
 Israel's supermarket price-transparency files, which food chains are legally required
 to publish (Food Act, 2014):
-- File types: Stores, PricesFull (daily full snapshot), Prices (changes only),
-  PromosFull / Promos.
-- Format: XML compressed as gzip or ZIP, sometimes UTF-16 encoded, with a slightly
-  different structure per portal. Some portals require a username login to download.
+- File types: PriceFull (full snapshot, several per store per day), Price ("delta"),
+  PromoFull, Promo, and Stores (one per chain).
+- Price "deltas" are NOT reliable change sets: they can be full snapshots (Rami Levy),
+  repeat unchanged items (Carrefour), and contain duplicate items. Always deduplicate by
+  ItemCode and compare with the last stored price before inserting.
+- All three chains (Shufersal, Rami Levy, Carrefour) share the same XML schema for price
+  and promo files. Only the access methods differ: Shufersal and Carrefour are public;
+  Rami Levy (Cerberus, url.publishedprices.co.il) requires a login and a session cookie.
+  Stores files differ slightly (gzip vs. plain XML, UTF-8 vs. UTF-16, root element).
+- Detect compression (gzip / ZIP / plain) and encoding (BOM) from file content, never from
+  the extension.
+- File names: <Type><ChainId>-<SubChainId>-<StoreId>-<yyyyMMdd>-<HHmmss>.gz (Israel local
+  time). The file name is the source of truth for the store ID (ADR 0001) and the
+  publication time (ADR 0002).
 - Key fields: ItemCode (barcode), ItemName, ManufactureName, Quantity, UnitQty,
   ItemPrice, UnitOfMeasurePrice, PriceUpdateTime.
 - The chains' field names contain typos (e.g. ManufactureName, DiscountedPricePerMida,
   bIsWeighted). Use them exactly as published; never "correct" them in parsers.
-- Findings from the real files (encodings, unreliable deltas, duplicates, store IDs):
-  see /docs/data-sources.md.
+- Details, real examples and open items: /docs/data-sources.md.
 - Do NOT scrape shopping websites. Use only the official transparency files.
 
 ## Tech stack (required)
