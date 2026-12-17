@@ -1,9 +1,10 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <!-- xUnit v3 test projects are executables. -->
     <OutputType>Exe</OutputType>
     <IsPackable>false</IsPackable>
+    <UserSecretsId>c9f0154a-2c86-44f8-82bd-d2b72a93d855</UserSecretsId>
   </PropertyGroup>
 
   <ItemGroup>

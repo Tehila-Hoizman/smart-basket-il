@@ -1,7 +1,8 @@
-<Project Sdk="Microsoft.NET.Sdk.Worker">
+﻿<Project Sdk="Microsoft.NET.Sdk.Worker">
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
+    <UserSecretsId>daeaf52c-de67-4044-8c32-f22a27803a3d</UserSecretsId>
   </PropertyGroup>
 
   <ItemGroup>
